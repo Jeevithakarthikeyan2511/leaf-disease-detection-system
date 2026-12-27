@@ -1,0 +1,157 @@
+import streamlit as st
+import tensorflow as tf
+import numpy as np
+import json
+from PIL import Image
+
+st.set_page_config(
+    page_title="Plant Disease Detection",
+    page_icon="🌿",
+    layout="wide"
+)
+
+@st.cache_resource
+def load_model():
+    return tf.keras.models.load_model("plant_disease_cnn.keras")
+
+model = load_model()
+
+with open("class_names.json", "r") as f:
+    class_names = json.load(f)
+
+st.markdown("""
+    <h1 style='text-align: center; color: #2E8B57;'>
+        🌿 Plant Disease Detection
+    </h1>
+    <p style='text-align: center; font-size: 18px; color: gray;'>
+        AI-Powered Plant Leaf Disease Classification System
+    </p>
+    <hr>
+""", unsafe_allow_html=True)
+
+st.markdown("""
+    <h3 style='text-align: center;'>🖼️ Upload Your Plant Leaf Image</h3>
+    <p style='text-align: center; color: gray;'>
+        Upload a clear JPG, JPEG or PNG image to detect plant diseases.
+    </p>
+""", unsafe_allow_html=True)
+
+col1, col2, col3 = st.columns([1, 2, 1])
+
+with col2:
+    uploaded_file = st.file_uploader(
+        "Choose a leaf image",
+        type=["jpg", "jpeg", "png"],
+        help="Select a clear image of a pepper, potato or tomato leaf."
+    )
+
+if uploaded_file is not None:
+
+    image = Image.open(uploaded_file).convert("RGB")
+
+    col1, col2, col3 = st.columns([1, 2, 1])
+
+    with col2:
+        st.image(image, caption="Uploaded Leaf Image", width=350)
+
+    image = tf.image.resize(np.array(image), (224, 224))
+    image = image / 255.0
+    image = np.expand_dims(image, axis=0)
+
+    with st.spinner("🌿 Analyzing your leaf image... Please wait!"):
+        prediction = model.predict(image)
+
+    predicted_index = np.argmax(prediction)
+    predicted_disease = class_names[predicted_index]
+
+    confidence = np.max(prediction) * 100
+
+    col1, col2, col3 = st.columns([1, 2, 1])
+
+    with col2:
+
+        st.markdown(f"""
+        <div style="
+            background-color: #E8F5E9;
+            padding: 20px;
+            border-radius: 15px;
+            border-left: 6px solid #2E8B57;
+            text-align: center;
+        ">
+            <h3 style="color: #2E8B57;">🌿 Prediction Result</h3>
+            <h2 style="color: #1B5E20;">{predicted_disease}</h2>
+            <p style="color: #333;">
+                Confidence Score: {confidence:.2f}%
+            </p>
+        </div>
+        """, unsafe_allow_html=True)
+
+        st.progress(float(confidence / 100))
+
+        st.markdown("---")
+
+        st.markdown("""
+        <h3 style='text-align: center;'>
+            🔍 About the Prediction
+        </h3>
+        """, unsafe_allow_html=True)
+
+        st.markdown(
+            f"<p style='text-align: center;'>The AI model has identified the uploaded leaf as <b>{predicted_disease}</b>.</p>",
+            unsafe_allow_html=True
+        )
+
+        st.markdown("---")
+
+        st.markdown("""
+        <h3 style='text-align: center;'>
+            🌿 Plant Care & Prevention Tips
+        </h3>
+        """, unsafe_allow_html=True)
+
+        disease = predicted_disease.lower()
+
+        if "healthy" in disease:
+
+            tips = [
+                "Continue regular plant monitoring.",
+                "Provide adequate sunlight and water.",
+                "Maintain proper spacing between plants.",
+                "Keep the growing area clean."
+            ]
+
+        elif "yellowleaf" in disease or "mosaic" in disease:
+
+            tips = [
+                "Remove severely infected plants where appropriate.",
+                "Monitor plants for whiteflies and other insect vectors.",
+                "Use disease-resistant plant varieties.",
+                "Keep the growing area free from weeds."
+            ]
+
+        elif "spider_mites" in disease:
+
+            tips = [
+                "Regularly inspect the underside of leaves.",
+                "Maintain proper plant watering.",
+                "Remove severely affected leaves.",
+                "Monitor nearby plants for signs of infestation."
+            ]
+
+        else:
+
+            tips = [
+                "Avoid watering directly over the leaves.",
+                "Maintain proper spacing between plants.",
+                "Remove infected plant debris.",
+                "Clean gardening tools regularly.",
+                "Avoid planting the same crop repeatedly in the same soil."
+            ]
+
+        for tip in tips:
+            st.markdown(
+                f"<p style='text-align: center;'>✅ {tip}</p>",
+                unsafe_allow_html=True
+            )
+
+        st.markdown("---")
