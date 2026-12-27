@@ -1,1 +1,512 @@
 created google collab codes
+
+
+# ============================================================
+# LEAF DISEASE MONITORING SYSTEM
+# Complete Google Colab Code
+# ============================================================
+
+
+# STEP 1: INSTALL LIBRARIES
+f
+import json
+import os
+import seaborn as sns
+
+from datasets import load_dataset
+from PIL import Image
+
+from tensorflow.keras import layers, models
+from tensorflow.keras.callbacks import EarlyStopping, ModelCheckpoint
+
+from sklearn.metrics import classification_report, confusion_matrix
+
+print("TensorFlow Version:", tf.__version__)
+
+
+# STEP 3: LOAD DATASET
+
+leaf_data = load_dataset("Gunjan12r/plant-disease-detection")
+
+print(leaf_data)
+
+print("Training:", len(leaf_data["train"]))
+print("Validation:", len(leaf_data["val"]))
+print("Testing:", len(leaf_data["test"]))
+
+
+# STEP 4: SELECT REQUIRED 15 CLASSES
+
+selected_ids = list(range(8, 23))
+
+print("Selected Class IDs:", selected_ids)
+
+selected_data = leaf_data.filter(
+    lambda example: example["label"] in selected_ids
+)
+
+print(selected_data)
+
+print("Training:", len(selected_data["train"]))
+print("Validation:", len(selected_data["val"]))
+print("Testing:", len(selected_data["test"]))
+
+
+# STEP 5: LABEL ENCODING
+
+label_to_index = {
+    old_label: new_label
+    for new_label, old_label in enumerate(selected_ids)
+}
+
+print(label_to_index)
+
+
+def encode_labels(example):
+
+    example["new_label"] = label_to_index[example["label"]]
+
+    return example
+
+
+encoded_data = selected_data.map(encode_labels)
+
+print(encoded_data)
+
+
+# STEP 6: DEFINE CLASS NAMES
+
+class_names = [
+    "Pepper__bell___Bacterial_spot",
+    "Pepper__bell___healthy",
+    "Potato___Early_blight",
+    "Potato___Late_blight",
+    "Potato___healthy",
+    "Tomato___Bacterial_spot",
+    "Tomato___Early_blight",
+    "Tomato___Late_blight",
+    "Tomato___Leaf_Mold",
+    "Tomato___Septoria_leaf_spot",
+    "Tomato___Spider_mites",
+    "Tomato___Target_Spot",
+    "Tomato___Tomato_Yellow_Leaf_Curl_Virus",
+    "Tomato___Tomato_mosaic_virus",
+    "Tomato___healthy"
+]
+
+print("Total Classes:", len(class_names))
+
+for i, name in enumerate(class_names):
+
+    print(i, ":", name)
+
+
+# STEP 7: IMAGE PREPROCESSING SETTINGS
+
+IMG_SIZE = 224
+BATCH_SIZE = 32
+
+
+# STEP 8: CREATE DATASET
+
+def create_dataset(split):
+
+    data = encoded_data[split]
+
+    def generator():
+
+        for item in data:
+
+            image = item["image"]
+
+            image = image.convert("RGB")
+
+            image = image.resize((256, 256))
+
+            image = np.array(image, dtype=np.uint8)
+
+            label = item["new_label"]
+
+            yield image, np.int32(label)
+
+    dataset = tf.data.Dataset.from_generator(
+
+        generator,
+
+        output_signature=(
+
+            tf.TensorSpec(
+                shape=(256, 256, 3),
+                dtype=tf.uint8
+            ),
+
+            tf.TensorSpec(
+                shape=(),
+                dtype=tf.int32
+            )
+
+        )
+
+    )
+
+    return dataset
+
+
+train_dataset = create_dataset("train")
+
+val_dataset = create_dataset("val")
+
+test_dataset = create_dataset("test")
+
+print("Datasets Created Successfully")
+
+
+# STEP 9: RESIZE AND NORMALIZE IMAGES
+
+def preprocess_image(image, label):
+
+    image = tf.image.resize(
+        image,
+        [IMG_SIZE, IMG_SIZE]
+    )
+
+    image = image / 255.0
+
+    return image, label
+
+
+train_dataset = train_dataset.map(
+    preprocess_image,
+    num_parallel_calls=tf.data.AUTOTUNE
+)
+
+val_dataset = val_dataset.map(
+    preprocess_image,
+    num_parallel_calls=tf.data.AUTOTUNE
+)
+
+test_dataset = test_dataset.map(
+    preprocess_image,
+    num_parallel_calls=tf.data.AUTOTUNE
+)
+
+
+# STEP 10: BATCH AND PREFETCH
+
+train_dataset = train_dataset.shuffle(1000)
+
+train_dataset = train_dataset.batch(BATCH_SIZE)
+
+val_dataset = val_dataset.batch(BATCH_SIZE)
+
+test_dataset = test_dataset.batch(BATCH_SIZE)
+
+train_dataset = train_dataset.prefetch(tf.data.AUTOTUNE)
+
+val_dataset = val_dataset.prefetch(tf.data.AUTOTUNE)
+
+test_dataset = test_dataset.prefetch(tf.data.AUTOTUNE)
+
+print("Preprocessing Completed!")
+
+
+# STEP 11: VISUALIZE DATASET
+
+plt.figure(figsize=(12, 8))
+
+for images, labels in train_dataset.take(1):
+
+    for i in range(9):
+
+        plt.subplot(3, 3, i + 1)
+
+        plt.imshow(images[i].numpy())
+
+        plt.title(class_names[labels[i].numpy()])
+
+        plt.axis("off")
+
+plt.tight_layout()
+
+plt.show()
+
+
+# STEP 12: BUILD CNN MODEL
+
+model = models.Sequential([
+
+    layers.Input(shape=(224, 224, 3)),
+
+    layers.Conv2D(
+        32,
+        (3, 3),
+        activation="relu"
+    ),
+
+    layers.MaxPooling2D((2, 2)),
+
+    layers.Conv2D(
+        64,
+        (3, 3),
+        activation="relu"
+    ),
+
+    layers.MaxPooling2D((2, 2)),
+
+    layers.Conv2D(
+        128,
+        (3, 3),
+        activation="relu"
+    ),
+
+    layers.MaxPooling2D((2, 2)),
+
+    layers.Flatten(),
+
+    layers.Dense(
+        128,
+        activation="relu"
+    ),
+
+    layers.Dropout(0.5),
+
+    layers.Dense(
+        15,
+        activation="softmax"
+    )
+
+])
+
+
+# STEP 13: COMPILE MODEL
+
+model.compile(
+
+    optimizer="adam",
+
+    loss="sparse_categorical_crossentropy",
+
+    metrics=["accuracy"]
+
+)
+
+model.summary()
+
+
+# STEP 14: CALLBACKS
+
+callbacks = [
+
+    EarlyStopping(
+        monitor="val_loss",
+        patience=3,
+        restore_best_weights=True
+    ),
+
+    ModelCheckpoint(
+        "best_model.keras",
+        monitor="val_accuracy",
+        save_best_only=True
+    )
+
+]
+
+
+# STEP 15: TRAIN CNN MODEL
+
+history = model.fit(
+
+    train_dataset,
+
+    validation_data=val_dataset,
+
+    epochs=15,
+
+    callbacks=callbacks
+
+)
+
+
+# STEP 16: PLOT ACCURACY
+
+plt.figure(figsize=(8, 5))
+
+plt.plot(
+    history.history["accuracy"],
+    label="Training Accuracy"
+)
+
+plt.plot(
+    history.history["val_accuracy"],
+    label="Validation Accuracy"
+)
+
+plt.title("Model Accuracy")
+
+plt.xlabel("Epoch")
+
+plt.ylabel("Accuracy")
+
+plt.legend()
+
+plt.show()
+
+
+# STEP 17: PLOT LOSS
+
+plt.figure(figsize=(8, 5))
+
+plt.plot(
+    history.history["loss"],
+    label="Training Loss"
+)
+
+plt.plot(
+    history.history["val_loss"],
+    label="Validation Loss"
+)
+
+plt.title("Model Loss")
+
+plt.xlabel("Epoch")
+
+plt.ylabel("Loss")
+
+plt.legend()
+
+plt.show()
+
+
+# STEP 18: EVALUATE MODEL
+
+test_loss, test_accuracy = model.evaluate(test_dataset)
+
+print("Test Loss:", test_loss)
+
+print("Test Accuracy:", test_accuracy * 100, "%")
+
+
+# STEP 19: CLASSIFICATION REPORT
+
+y_true = []
+
+y_pred = []
+
+for images, labels in test_dataset:
+
+    predictions = model.predict(
+        images,
+        verbose=0
+    )
+
+    predicted_labels = np.argmax(
+        predictions,
+        axis=1
+    )
+
+    y_true.extend(labels.numpy())
+
+    y_pred.extend(predicted_labels)
+
+
+print(
+    classification_report(
+        y_true,
+        y_pred,
+        target_names=class_names
+    )
+)
+
+
+# STEP 20: CONFUSION MATRIX
+
+cm = confusion_matrix(y_true, y_pred)
+
+plt.figure(figsize=(15, 12))
+
+sns.heatmap(
+    cm,
+    annot=True,
+    fmt="d",
+    xticklabels=class_names,
+    yticklabels=class_names
+)
+
+plt.xlabel("Predicted Labels")
+
+plt.ylabel("Actual Labels")
+
+plt.title("Confusion Matrix")
+
+plt.xticks(rotation=90)
+
+plt.yticks(rotation=0)
+
+plt.show()
+
+
+# STEP 21: TEST WITH A NEW LEAF IMAGE
+
+from google.colab import files
+
+uploaded = files.upload()
+
+image_path = next(iter(uploaded))
+
+image = tf.keras.utils.load_img(
+    image_path,
+    target_size=(224, 224)
+)
+
+image_array = tf.keras.utils.img_to_array(image)
+
+image_array = image_array / 255.0
+
+image_array = np.expand_dims(
+    image_array,
+    axis=0
+)
+
+prediction = model.predict(image_array)
+
+predicted_class = np.argmax(prediction)
+
+confidence = np.max(prediction) * 100
+
+print("Predicted Disease:", class_names[predicted_class])
+
+print("Confidence:", confidence, "%")
+
+
+# STEP 22: SAVE TRAINED MODEL
+
+model.save("plant_disease_cnn.keras")
+
+print("Model Saved Successfully!")
+
+!pip install -q datasets tensorflow matplotlib seaborn scikit-learn
+
+
+# STEP 2: IMPORT LIBRARIES
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import tensorflow as t
+
+# STEP 23: SAVE CLASS NAMES
+
+with open("class_names.json", "w") as file:
+
+    json.dump(class_names, file)
+
+print("Class Names Saved Successfully!")
+
+
+# STEP 24: DOWNLOAD MODEL AND JSON FILES
+
+files.download("plant_disease_cnn.keras")
+
+files.download("class_names.json")
+
+print("PROJECT COMPLETED SUCCESSFULLY!")
